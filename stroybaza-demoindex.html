@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>СтройБаза: поиск материалов с 3D</title>
+<meta name="claude:search" content="Демо-макет сайта магазина стройматериалов. Покупатель пишет название товара в поиске, видит все размеры и крутит 3D-модель. Чёрный фон с анимированными контурами. Доска, брус, OSB, фанера, кровля, арматура, трубы, кирпич, блоки.">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#000;--panel:rgba(14,18,26,.86);--line:#2a3346;--text:#f2f4f8;--dim:#9aa4b8;--accent:#ffc21a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Golos Text",system-ui,sans-serif}
+#bg{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+main{max-width:1000px;margin:auto;padding:20px 16px}
+header{display:flex;justify-content:space-between;color:var(--dim)}header b{color:var(--text)}
+h1,h2{font-family:Unbounded,system-ui,sans-serif;line-height:1.25}h1{font-size:clamp(26px,5vw,44px);margin:40px 0 16px}h2{font-size:22px;margin:0}
+input{width:100%;font:inherit;font-size:20px;padding:16px 20px;border-radius:12px;border:2px solid var(--line);background:var(--panel);color:var(--text)}
+input:focus{outline:0;border-color:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#card{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+#view{height:380px;touch-action:none;cursor:grab;background:radial-gradient(#1c2435,#05070b 70%);border-radius:12px;overflow:hidden}#view canvas{display:block}
+small,footer{color:var(--dim)}footer{margin-top:24px;font-size:14px}[hidden]{display:none!important}
+@media(max-width:700px){#card{grid-template-columns:minmax(0,1fr)}#view{height:280px}}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<main>
+<header><b>СтройБаза</b><span>демо-макет</span></header>
+<h1>Что нужно для стройки?</h1>
+<input id="q" type="search" placeholder="Доска, ондулин, арматура…" aria-label="Поиск товара" autocomplete="off">
+<div class="row" id="list"></div>
+<p id="empty" hidden>Такого товара нет. Напишите, например, «доска», «крыша» или «кирпич», либо сотрите запрос.</p>
+<section id="card">
+<div><div id="view"></div><small>Поверните модель мышью или пальцем. Длинные товары показаны отрезком.</small></div>
+<div><h2 id="name"></h2><p id="desc"></p><div class="row" id="sizes"></div><p id="picked" aria-live="polite"></p></div>
+</section>
+<footer>Это учебный макет, а не официальный сайт компании. Размеры типовые (в мм), наличие и цены уточняйте у продавца.</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const S=(a,f)=>a.map(d=>[f(d),d]), x=d=>d.join('×');
+const P=[
+{n:'Доска обрезная',k:'пиломатериал дерево',t:'wood',d:'Для обрешётки, полов и каркаса.',s:S([[6000,100,25],[6000,150,25],[6000,150,40],[6000,150,50],[6000,200,50]],d=>`${d[2]}×${d[1]}×${d[0]}`)},
+{n:'Брус',k:'пиломатериал дерево',t:'wood',d:'Для стен, лаг и стропил.',s:S([[6000,100,100],[6000,150,100],[6000,150,150],[6000,200,200]],d=>`${d[2]}×${d[1]}×${d[0]}`)},
+{n:'Плита OSB-3',k:'осб осп лист',t:'osb',d:'Влагостойкая плита для стен, пола и крыши.',s:S([9,12,15,18].map(t=>[2500,1250,t]),d=>`${d[2]} мм, 2500×1250`)},
+{n:'Фанера',k:'лист дерево',t:'ply',d:'Для пола, мебели и опалубки.',s:S([4,6,9,12,18].map(t=>[1525,1525,t]),d=>`${d[2]} мм, 1525×1525`)},
+{n:'Ондулин',k:'крыша кровля шифер еврошифер',t:'ondulin',d:'Волнистый кровельный лист.',s:S([[1950,950,3],[2000,950,3]],x)},
+{n:'Профнастил',k:'крыша кровля забор профлист',t:'prof',d:'Металлический лист для забора и крыши.',s:[['С8, 1200×2000',[2000,1200,8,115]],['С20, 1150×2500',[2500,1150,20,137]],['НС35, 1060×3000',[3000,1060,35,210]]]},
+{n:'Арматура А500С',k:'металл прут фундамент',t:'rebar',d:'Рифлёный прут для армирования, длина 11,7 м.',s:S([8,10,12,14,16],d=>`Ø${d} мм`)},
+{n:'Труба профильная',k:'металл квадратная',t:'pipe',d:'Для заборов, навесов и каркасов, длина 6 м.',s:S([[20,20,1.5],[40,20,2],[40,40,2],[60,60,3]],d=>x(d).replace('.',','))},
+{n:'Кирпич',k:'стена кладка печь',t:'brick',d:'Керамический кирпич.',s:S([[250,120,65],[250,120,88],[250,120,138]],x)},
+{n:'Газобетонный блок',k:'газоблок стена',t:'gas',d:'Лёгкий блок для стен и перегородок.',s:S([[600,100,250],[600,200,300],[600,300,250],[600,400,250]],x)}];
+
+const $=id=>document.getElementById(id);
+let cur=P[0],si=0,group,scene,cam,ren,cache={};
+const R=(a,b)=>a+Math.random()*(b-a);
+function tex(k){
+ if(cache[k])return cache[k];
+ const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');
+ const base={wood:'#c89258',end:'#b98a55',osb:'#b58d55',ply:'#d8b47e',brick:'#a8482d',gas:'#d5d4cd',ondulin:'#7d2a22',prof:'#24664a',metal:'#8d949d'}[k];
+ g.fillStyle=base;g.fillRect(0,0,512,512);
+ const dots=(n,r,col)=>{for(let i=0;i<n;i++){g.fillStyle=col[i%col.length];g.beginPath();g.arc(R(0,512),R(0,512),R(.5,r),0,7);g.fill()}};
+ if(k==='wood'||k==='ply')for(let i=0;i<70;i++){const y=R(0,512),a=R(2,9);g.strokeStyle=`rgba(90,50,15,${R(.1,k==='ply'?.25:.5)})`;g.lineWidth=R(.5,3);g.beginPath();for(let X=0;X<=512;X+=16)g.lineTo(X,y+Math.sin(X/90+i)*a);g.stroke()}
+ else if(k==='end')for(let r=12;r<600;r+=R(9,18)){g.strokeStyle='rgba(80,45,15,.5)';g.lineWidth=R(1,4);g.beginPath();g.arc(180,620,r+150,0,7);g.stroke()}
+ else if(k==='osb')for(let i=0;i<2200;i++){g.save();g.translate(R(0,512),R(0,512));g.rotate(R(0,3.14));g.fillStyle=`hsl(${R(28,42)},${R(35,60)}%,${R(30,68)}%)`;g.fillRect(0,0,R(14,48),R(4,13));g.restore()}
+ else{dots(5000,2,['rgba(0,0,0,.18)','rgba(255,255,255,.14)']);if(k==='gas')dots(900,5,['rgba(80,80,70,.28)'])}
+ const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;return cache[k]=t;
+}
+const mat=(k,metal=0)=>new THREE.MeshStandardMaterial({map:tex(k),roughness:metal?.4:.85,metalness:metal});
+const mesh=(g,m)=>{const o=new THREE.Mesh(g,m);group.add(o);return o};
+function build(){
+ if(!scene)return;
+ if(group){scene.remove(group);group.traverse(o=>o.geometry&&o.geometry.dispose())}
+ group=new THREE.Group();scene.add(group);group.rotation.set(.45,-.6,0);
+ const d=cur.s[si][1],t=cur.t;
+ if(t==='rebar'){
+  const r=.1+d/80,m=mat('metal',.5);
+  mesh(new THREE.CylinderGeometry(r,r,4.6,32),m).rotation.z=Math.PI/2;
+  for(let X=-2.2;X<2.25;X+=r*1.1){const o=mesh(new THREE.TorusGeometry(r,r*.13,8,32),m);o.position.x=X;o.rotation.y=Math.PI/2+.3}
+ }else if(t==='pipe'){
+  const k=2/Math.max(d[0],d[1]),w=d[0]*k/2,h=d[1]*k/2,s=d[2]*k;
+  const rect=(p,w,h)=>{p.moveTo(-w,-h);p.lineTo(w,-h);p.lineTo(w,h);p.lineTo(-w,h);p.lineTo(-w,-h);return p};
+  const sh=rect(new THREE.Shape(),w,h);sh.holes.push(rect(new THREE.Path(),w-s,h-s));
+  const g=new THREE.ExtrudeGeometry(sh,{depth:4.4,bevelEnabled:false});g.center();g.rotateY(Math.PI/2);
+  const m=mat('metal',.5);m.map=m.map.clone();m.map.needsUpdate=true;m.map.wrapS=m.map.wrapT=THREE.RepeatWrapping;mesh(g,m);
+ }else{
+  const L=t==='wood'?Math.min(d[0],8*Math.max(d[1],d[2])):d[0],wave=t==='ondulin'||t==='prof';
+  const k=4.2/Math.max(L,d[1],wave?0:d[2]),X=L*k,Z=d[1]*k,Y=wave?.02:Math.max(d[2]*k,.04);
+  const g=new THREE.BoxGeometry(X,Y,Z,1,1,wave?240:1);
+  if(wave){
+   const step=t==='prof'?d[3]:95,h=(t==='prof'?d[2]:36)*k*1.3,p=g.attributes.position;
+   for(let i=0;i<p.count;i++){let v=Math.sin(p.getZ(i)/(step*k)*6.283);if(t==='prof')v=Math.max(-1,Math.min(1,v*2.2));p.setY(i,p.getY(i)+v*h/2)}
+   g.computeVertexNormals();
+  }
+  const m=mat(t,t==='prof'?.45:0),e=t==='wood'?mat('end'):m;
+  mesh(g,[e,e,m,m,m,m]);
+  if(t==='brick')for(let i=0;i<10;i++){const o=mesh(new THREE.CircleGeometry(Z*.09,20),new THREE.MeshBasicMaterial({color:0x2a0d07}));o.rotation.x=-Math.PI/2;o.position.set((i%5-2)*X*.17,Y/2+.002,(i<5?-1:1)*Z*.2)}
+ }
+}
+function show(){
+ $('name').textContent=cur.n;$('desc').textContent=cur.d;
+ $('sizes').replaceChildren(...cur.s.map((s,i)=>btn(s[0],i===si,()=>{si=i;show()})));
+ $('picked').textContent='Выбрано: '+cur.n+', '+cur.s[si][0];
+ build();
+}
+function btn(text,on,fn){const b=document.createElement('button');b.textContent=text;b.setAttribute('aria-pressed',on);b.onclick=fn;return b}
+const norm=s=>s.toLowerCase().replace(/ё/g,'е').replace(/(\d)\s*[xх*]\s*(?=\d)/g,'$1×');
+function search(){
+ const words=norm($('q').value).split(/\s+/).filter(Boolean);
+ const found=P.filter(p=>words.every(w=>norm(p.n+' '+p.k+' '+p.s.map(s=>s[0]).join(' ')).includes(w)));
+ if(found.length&&!found.includes(cur)){cur=found[0];si=0;show()}
+ const i=found.length?cur.s.findIndex(s=>words.some(w=>/\d/.test(w)&&norm(s[0]).includes(w))):-1;
+ if(i>=0&&i!==si){si=i;show()}
+ $('list').replaceChildren(...found.map(p=>btn(p.n,p===cur,()=>{cur=p;si=0;show();search()})));
+ $('empty').hidden=!!found.length;$('card').hidden=!found.length;
+}
+$('q').oninput=search;
+
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+try{
+ const v=$('view');
+ ren=new THREE.WebGLRenderer({antialias:true,alpha:true});ren.outputEncoding=THREE.sRGBEncoding;ren.setPixelRatio(Math.min(devicePixelRatio,2));v.append(ren.domElement);
+ scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(35,1,.1,50);cam.position.z=8.5;
+ scene.add(new THREE.HemisphereLight(0xffffff,0x334466,.85));
+ const sun=new THREE.DirectionalLight(0xfff2dd,.9);sun.position.set(3,5,4);scene.add(sun);
+ new ResizeObserver(()=>{const w=v.clientWidth,h=v.clientHeight;if(!w)return;ren.setSize(w,h);cam.aspect=w/h;cam.position.z=Math.max(8.5,9.5*h/w);cam.updateProjectionMatrix()}).observe(v);
+ let last=null;
+ v.onpointerdown=e=>{last=e;v.setPointerCapture(e.pointerId)};
+ v.onpointerup=v.onpointercancel=()=>last=null;
+ v.onpointermove=e=>{if(!last)return;group.rotation.y+=(e.clientX-last.clientX)*.01;group.rotation.x+=(e.clientY-last.clientY)*.01;last=e};
+ (function loop(){if(group&&!last&&!calm)group.rotation.y+=.004;ren.render(scene,cam);requestAnimationFrame(loop)})();
+}catch(e){scene=null;$('view').textContent='3D-модель не загрузилась в этом браузере.'}
+show();search();
+
+const c=$('bg'),g=c.getContext('2d');
+const B=Array.from({length:22},()=>({x:Math.random(),y:Math.random(),w:R(50,190),h:R(14,45),a:R(0,3),v:R(.0002,.0008)}));
+function wall(){
+ if(c.width!==innerWidth||c.height!==innerHeight){c.width=innerWidth;c.height=innerHeight}
+ g.clearRect(0,0,c.width,c.height);g.strokeStyle='rgba(70,130,255,.32)';
+ for(const b of B){b.y-=b.v;b.a+=b.v*3;if(b.y<-.2)b.y=1.2;g.save();g.translate(b.x*c.width,b.y*c.height);g.rotate(b.a);g.strokeRect(-b.w/2,-b.h/2,b.w,b.h);g.strokeRect(-b.w/2+10,-b.h/2-10,b.w,b.h);for(const i of[-1,1])for(const j of[-1,1]){g.beginPath();g.moveTo(i*b.w/2,j*b.h/2);g.lineTo(i*b.w/2+10,j*b.h/2-10);g.stroke()}g.restore()}
+ if(!calm)requestAnimationFrame(wall);
+}
+wall();
+</script>
+</body>
+</html>
